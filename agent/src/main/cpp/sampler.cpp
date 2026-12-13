@@ -164,6 +164,12 @@ void JNICALL Sampler::on_compiled_method_load(jvmtiEnv* jvmti, jmethodID method,
     compiled->class_code = class_code;
     compiled->name_code = name_code;
     compiled->signature_code = signature_code;
+    if (!sampler->code_cache_.available()) {
+        const auto* bytes = reinterpret_cast<const uint8_t*>(code_addr);
+        std::vector<uint8_t> copy(bytes, bytes + compiled->code_size);
+        std::lock_guard<std::mutex> guard(sampler->code_lock_);
+        sampler->captured_code_[code_begin] = std::move(copy);
+    }
     ProfileArena::publish(compiled);
     sampler->compiled_methods_->insert(compiled);
 }
@@ -218,8 +224,24 @@ void JNICALL Sampler::on_compiled_method_unload(jvmtiEnv* jvmti, jmethodID metho
     CallbackScope scope;
     Sampler* sampler = scope.sampler();
     if (sampler != nullptr) {
-        sampler->compiled_methods_->remove(method, reinterpret_cast<uintptr_t>(code_addr));
+        uintptr_t addr = reinterpret_cast<uintptr_t>(code_addr);
+        sampler->compiled_methods_->remove(method, addr);
+        if (!sampler->code_cache_.available()) {
+            std::lock_guard<std::mutex> guard(sampler->code_lock_);
+            sampler->captured_code_.erase(addr);
+        }
     }
+}
+
+bool Sampler::captured_machine_code(uintptr_t code_begin, size_t method_size, std::vector<jbyte>* out) const {
+    std::lock_guard<std::mutex> guard(code_lock_);
+    auto it = captured_code_.find(code_begin);
+    if (it == captured_code_.end() || it->second.size() != method_size) {
+        return false;
+    }
+    out->resize(method_size);
+    std::memcpy(out->data(), it->second.data(), method_size);
+    return true;
 }
 
 // HotSpot posts vtable and itable stubs from its service thread, not while generating

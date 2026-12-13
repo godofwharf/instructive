@@ -361,9 +361,6 @@ public final class InstructionProfile {
      */
     public Optional<byte[]> machineCode() {
         int compileId = compileId();
-        if (compileId < 0) {
-            return Optional.empty();
-        }
         return Optional.ofNullable(machineCode0(address(), methodSize(), compileId));
     }
 

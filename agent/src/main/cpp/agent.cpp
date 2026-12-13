@@ -158,6 +158,20 @@ JNIEXPORT jbyteArray JNICALL Java_instructive_agent_InstructionProfile_machineCo
                                                                                    jint compile_id) {
     const instructive::CodeCache& code_cache = sampler->code_cache();
     uintptr_t code_begin = static_cast<uintptr_t>(address);
+    if (!code_cache.available()) {
+        if (method_size <= 0) {
+            return nullptr;
+        }
+        std::vector<jbyte> code;
+        if (!sampler->captured_machine_code(code_begin, static_cast<size_t>(method_size), &code)) {
+            return nullptr;
+        }
+        jbyteArray result = env->NewByteArray(static_cast<jsize>(code.size()));
+        if (result != nullptr) {
+            env->SetByteArrayRegion(result, 0, static_cast<jsize>(code.size()), code.data());
+        }
+        return result;
+    }
     auto locate = [&](uintptr_t* begin, uintptr_t* end) {
         instructive::CodeLocation location = code_cache.lookup(code_begin);
         if (location.kind != instructive::CodeKind::Compiled || location.compile_id != compile_id ||

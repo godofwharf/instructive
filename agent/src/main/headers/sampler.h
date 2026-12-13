@@ -7,6 +7,8 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "code_cache.h"
 #include "compiled_method_map.h"
@@ -61,6 +63,11 @@ public:
     bool code_cache_available() const { return code_cache_.available(); }
 
     const CodeCache& code_cache() const { return code_cache_; }
+
+    // Copies machine code captured during JVMTI CompiledMethodLoad when VMStructs-based
+    // CodeCache lookup is unavailable (e.g. Azul Zing). Returns false if not present or
+    // if the captured size does not match `method_size`.
+    bool captured_machine_code(uintptr_t code_begin, size_t method_size, std::vector<jbyte>* out) const;
 
     // Whether JVMTI compiled method events could be enabled.
     bool method_tracking() const { return method_tracking_; }
@@ -119,6 +126,8 @@ private:
     DispatchStubs dispatch_stubs_;
     // Serialises reset_counts().
     std::mutex reset_lock_;
+    mutable std::mutex code_lock_;
+    std::unordered_map<uintptr_t, std::vector<uint8_t>> captured_code_;
     // Records refer to these by code; strings are never removed, so codes in records
     // copied to Java stay valid for as long as the library is loaded.
     StringDictionary class_signatures_;
