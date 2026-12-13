@@ -31,6 +31,29 @@ public final class InstructiveAgent {
      */
     public static void premain(String args, Instrumentation instrumentation) {
         NativeLibraryLoader.load();
+        if (args != null && args.contains("recording=")) {
+            Path recording = recordingFile(args, ProcessHandle.current().pid());
+            Duration period = ContinuousProfiler.DEFAULT_RESET_PERIOD;
+            for (String option : args.split(",")) {
+                String trimmed = option.trim();
+                if (trimmed.startsWith("window=")) {
+                    String val = trimmed.substring("window=".length()).trim();
+                    if (val.endsWith("s")) {
+                        val = val.substring(0, val.length() - 1);
+                    }
+                    period = Duration.ofSeconds(Long.parseLong(val));
+                }
+            }
+            ContinuousProfiler.start(period, recording);
+            recordingHook = new Thread(() -> {
+                try {
+                    ContinuousProfiler.stop();
+                } catch (Throwable t) {
+                    System.err.println("instructive: failed to write the recording to " + recording + ": " + t);
+                }
+            }, "instructive-recording");
+            Runtime.getRuntime().addShutdownHook(recordingHook);
+        }
     }
 
     /**
